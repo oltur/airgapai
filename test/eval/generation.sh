@@ -9,8 +9,11 @@
 # image in the registry, such as "worse-prompt". For a tag, PROMPT_SHA256 is the hash of the prompt
 # file the host scores against, and the image must carry it as its label, so an image built from an
 # older prompt is refused. A copy left by an earlier run is removed first, and this one when it ends.
+# With CANDIDATE_RETRIEVAL also set, a URL, the copy searches that retrieval service instead of the
+# deployed one: a candidate index, which test/eval/retrieval-candidate.sh sets up and removes.
 #
-# Output, one record per line: "candidate IMAGE" first, if there is one, then
+# Output, one record per line: "candidate IMAGE" first, if there is one, and "retrieval URL", the
+# service the copy searches, then
 # "page ID STATUS SECONDS BASE64-PAGE" for each question, with status
 # 000 and page "-" for a turn that gave no answer at all, then
 # "counts BEFORE-JSON AFTER-JSON" for the issues filed and the confirmations recorded, and "chain N"
@@ -53,11 +56,17 @@ if [[ -n ${CANDIDATE:-} ]]; then
     image="10.43.0.50:5000/gateway-candidate@$digest" want="$image"
   fi
   delete_gateway_copy gateway-candidate candidate
-  gateway_copy gateway-candidate candidate "$image" GATEWAY_URL=http://127.0.0.1:18093 || { echo "FAIL the candidate could not be made"; exit 1; }
+  settings=(GATEWAY_URL=http://127.0.0.1:18093)
+  if [[ -n ${CANDIDATE_RETRIEVAL:-} ]]; then
+    [[ $CANDIDATE_RETRIEVAL =~ ^http://[a-z0-9.-]+:[0-9]+$ ]] || { echo "FAIL CANDIDATE_RETRIEVAL is not a URL: $CANDIDATE_RETRIEVAL"; exit 1; }
+    settings+=("RETRIEVAL_URL=$CANDIDATE_RETRIEVAL")
+  fi
+  gateway_copy gateway-candidate candidate "$image" "${settings[@]}" || { echo "FAIL the candidate could not be made"; exit 1; }
   kubectl -n gateway rollout status deployment/gateway-candidate --timeout=120s >/dev/null || { echo "FAIL the candidate did not start"; exit 1; }
   running="$(kubectl -n gateway get deployment gateway-candidate -o jsonpath='{.spec.template.spec.containers[0].image}')"
   [[ $running == "$want" ]] || { echo "FAIL the candidate runs $running, not $want"; exit 1; }
   echo "candidate $running"
+  echo "retrieval $(kubectl -n gateway get deployment gateway-candidate -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="RETRIEVAL_URL")].value}')"
   forward_gateway_copy gateway-candidate 18093
   # shellcheck disable=SC2154 # copy_forward is set by test/lib/gateway-copy.sh, sent ahead
   forwards="$forwards $copy_forward" at=@candidate port=18093

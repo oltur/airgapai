@@ -177,7 +177,7 @@ def set_up(candidate):
     setup = {}
     for line in lab.in_vm(CANDIDATE_SCRIPTS, candidate_env(candidate)):
         kind, _, rest = line.partition(" ")
-        if kind in ("ingest", "retrieval", "rows"):
+        if kind in ("ingest", "retrieval", "service", "rows"):
             setup[kind] = rest
         print(f"  {line}", flush=True)
     return setup

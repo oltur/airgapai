@@ -126,6 +126,19 @@ test-retrieval-gate: ## Show the retrieval gate passing a copy of the deployed i
 	  *) echo "FAIL the worse chunking's run was refused or did not complete, exit $$code: see the lines above"; exit 1 ;; \
 	esac
 
+eval-index: ## Gate the model's answers through a gateway copy searching a candidate index, INDEX=deployed or a chunking in test/eval/candidates
+	@[ -n "$(INDEX)" ] || { echo "set INDEX: deployed, or a name in test/eval/candidates"; exit 1; }
+	@test/eval/generation.py --baseline --index $(INDEX)
+
+test-generation-chunking: ## Show the generation gate passing a copy of the deployed index, and the worse chunking, as ADR 0032 measured, about 35 min
+	@$(MAKE) --no-print-directory eval-index INDEX=deployed
+	@test/eval/generation.py --baseline --index worse-chunking; code=$$?; \
+	case $$code in \
+	  0) echo "ok   the generation gate passed the worse chunking, as ADR 0032 measured: it does not see chunk size" ;; \
+	  1) echo "FAIL the gate now fails the worse chunking by its answers, unlike ADR 0032's run: record what changed"; exit 1 ;; \
+	  *) echo "FAIL the worse chunking's run was refused or did not complete, exit $$code: see the lines above"; exit 1 ;; \
+	esac
+
 eval-generation: ## Gate the model's answers on the golden set through the deployed gateway, against the saved baseline
 	@test/eval/generation.py --baseline
 
