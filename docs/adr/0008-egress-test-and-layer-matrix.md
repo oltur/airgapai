@@ -78,7 +78,7 @@ failure, not a block. "Invalid argument" is not only the black-hole route's answ
 addresses are fixed, and one that does not parse is now reported as such. The pod probe still calls
 "Invalid argument" `no-route`: it is built into the signed probe image, so changing it waits for a
 rebuild. The test passed after the change, on the same VM, with each of those four blocked by the
-black-hole route; no `make rebuild` has run it yet.
+black-hole route, and again in the `make rebuild` of `cc7de5f` on 2026-11-29, which passed.
 
 What this does not prove:
 
