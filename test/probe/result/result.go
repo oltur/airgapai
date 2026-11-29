@@ -16,8 +16,10 @@ const (
 	Answered  = "answered" // a DNS server sent any reply
 )
 
-// Names are every fixed result. Error results are not listed: they carry their text.
-var Names = []string{Reached, Refused, Timeout, NoRoute, Blackhole, DNSFailed, Resolved, Answered}
+// ProbeNames are the fixed results the pod probe prints. Blackhole is not one: a pod's packets are
+// forwarded, so only a connect from the VM itself meets the black-hole route. Error results are not
+// listed, as they carry their text.
+var ProbeNames = []string{Reached, Refused, Timeout, NoRoute, DNSFailed, Resolved, Answered}
 
 // Error is any other ending, shown as it came, by its first line. It never counts as a block.
 func Error(text string) string {

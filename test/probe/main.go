@@ -50,10 +50,6 @@ func lookup(name string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	if _, err := net.DefaultResolver.LookupHost(ctx, name); err != nil {
-		var dnsErr *net.DNSError
-		if errors.As(err, &dnsErr) {
-			return result.DNSFailed
-		}
 		return classify(err)
 	}
 	return result.Resolved

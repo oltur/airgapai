@@ -97,13 +97,16 @@ The labels were written out separately in the pod probe, in the egress test and 
 block, which is how #38 fixed one probe and left the other. They now live in one Go package,
 `test/probe/result`, which both use, with one `Blocked` rule: `timeout`, `no-route`, `blackhole` and
 `dns-failed` are blocks, and `refused` and any `error(...)` are not. The VM's probe shows an unnamed
-answer as `error(...)` too, where it printed `other(...)`. Its two IPv6 checks, which counted
-anything but a connection as blocked and printed no label, now read the answer the same way: on the
-R6 VM on 2026-11-29, `make test-egress` passed with the change, the VM to public IPv6 giving
-`no-route`. The link-local check did not run, as the host bridge had no link-local address, so its
-new reading has not been exercised. The shell tests cannot import the package; a unit test checks
-that each result they expect from the probe is one of its names. The probe's `lookup` and DNS query
-paths still have no unit test.
+answer as `error(...)` too, where it printed `other(...)`, and gives `blackhole` only for an IPv4
+connect: over IPv6, link-local above all, "Invalid argument" has other causes, such as a bad scope.
+Its two IPv6 checks, which counted anything but a connection as blocked and printed no label, now
+go through the same connect: on the R6 VM on 2026-11-29, `make test-egress` passed with the change,
+the VM to public IPv6 giving `no-route`. Two cases are stricter and have not been seen: the
+link-local check did not run, as the host bridge had no link-local address, and a VM with IPv6
+disabled would get "Address family not supported", an error, which now fails the check where it
+passed before. The shell tests cannot import the package; a unit test checks that each result they
+expect from the probe is one the pod probe prints, and that every probe call outside an info line
+is in the form it checks. The probe's `lookup` and DNS query paths still have no unit test.
 
 What this does not prove:
 

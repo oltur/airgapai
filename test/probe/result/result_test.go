@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -29,6 +30,7 @@ func TestError(t *testing.T) {
 // The shell tests cannot import these names, so each result they expect from the probe must be one.
 func TestShellExpectsKnownNames(t *testing.T) {
 	expect := regexp.MustCompile(`(?:result|held) "[^"]*" ([a-z-]+) "\$\(probe `)
+	calls := regexp.MustCompile(`\$\(probe `)
 	var files []string
 	for _, pattern := range []string{"../../*.sh", "../../../demo/*.sh"} {
 		matches, err := filepath.Glob(pattern)
@@ -43,14 +45,25 @@ func TestShellExpectsKnownNames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range expect.FindAllSubmatch(data, -1) {
+		matched := expect.FindAllSubmatch(data, -1)
+		// Every call of the probe helper must be in the checked form, so none is skipped unseen,
+		// except in lines that only print it as info.
+		n := 0
+		for _, line := range strings.Split(string(data), "\n") {
+			if !strings.Contains(line, `echo "info `) {
+				n += len(calls.FindAllString(line, -1))
+			}
+		}
+		if n != len(matched) {
+			t.Errorf("%s calls the probe %d times outside info lines, %d in the checked form", file, n, len(matched))
+		}
+		for _, m := range matched {
 			found++
-			if !slices.Contains(Names, string(m[1])) {
-				t.Errorf("%s expects %q, which is not a probe result", file, m[1])
+			if !slices.Contains(ProbeNames, string(m[1])) {
+				t.Errorf("%s expects %q, which the pod probe does not print", file, m[1])
 			}
 		}
 	}
-	// The scripts held 43 such checks when this test was written; none found means the pattern broke.
 	if found == 0 {
 		t.Fatal("no probe expectations found in the shell tests")
 	}

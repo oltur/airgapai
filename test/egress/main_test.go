@@ -16,8 +16,12 @@ func TestNodeResult(t *testing.T) {
 		"bash: connect: Invalid argument\nbash: line 1: /dev/tcp/1.1.1.1/443: Invalid argument\nrc=1\n": result.Blackhole,
 		"bash: connect: Permission denied\nrc=1\n":                                                      "error(bash: connect: Permission denied)",
 	} {
-		if got := nodeResult(out); got != want {
+		if got := nodeResult(out, true); got != want {
 			t.Errorf("nodeResult(%q) = %q, want %q", out, got, want)
 		}
+	}
+	// Over IPv6, "Invalid argument" is not the black-hole route, and so not a block.
+	if got := nodeResult("bash: connect: Invalid argument\nrc=1\n", false); got != "error(bash: connect: Invalid argument)" {
+		t.Errorf("IPv6 invalid argument: got %q", got)
 	}
 }

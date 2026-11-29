@@ -64,6 +64,13 @@ func check(label, want, got string) {
 	failures++
 }
 
+// What the test itself can print in place of a probe result. None of them is a block.
+const (
+	execFailed = "exec-failed" // kubectl exec into the probe pod failed
+	sshFailed  = "ssh-failed"  // the VM could not be reached to run the connect
+	badAddress = "bad-address" // the test's own address did not parse
+)
+
 // A blocked attempt must fail without any answer, as result.Blocked says. Anything else, such as
 // refused, error(...) or exec-failed, fails the check.
 func checkBlocked(label, got string) {
@@ -127,7 +134,7 @@ func mustHost(args ...string) {
 func probe(ns, pod string, args ...string) string {
 	out, err := kube(fmt.Sprintf("-n %s exec %s -- /probe %s", ns, pod, strings.Join(args, " ")))
 	if err != nil {
-		return "exec-failed"
+		return execFailed
 	}
 	return out
 }
@@ -153,17 +160,20 @@ func probeUntil(want, ns, pod string, args ...string) string {
 func fromNode(addr string) string {
 	h, p, err := net.SplitHostPort(addr)
 	if err != nil {
-		return "bad-address"
+		return badAddress
 	}
 	out, err := vm("", fmt.Sprintf("timeout 6 bash -c '</dev/tcp/%s/%s' 2>&1; echo rc=$?", h, p))
 	if err != nil {
-		return "ssh-failed"
+		return sshFailed
 	}
-	return nodeResult(out)
+	// Only an IPv4 connect meets the black-hole default route; an IPv6 one, link-local above all,
+	// gets "Invalid argument" for other reasons, such as a bad scope.
+	ip, _, _ := strings.Cut(h, "%")
+	return nodeResult(out, net.ParseIP(ip).To4() != nil)
 }
 
 // nodeResult reads what bash printed for a connect from the VM, ending in its exit code.
-func nodeResult(out string) string {
+func nodeResult(out string, ipv4 bool) string {
 	switch {
 	case strings.Contains(out, "rc=0"):
 		return result.Reached
@@ -173,7 +183,7 @@ func nodeResult(out string) string {
 		return result.Refused
 	case strings.Contains(out, "No route to host"), strings.Contains(out, "Network is unreachable"):
 		return result.NoRoute
-	case strings.Contains(out, "Invalid argument"):
+	case ipv4 && strings.Contains(out, "Invalid argument"):
 		// What connect gives for the VM's black-hole default route (ADR 0004).
 		return result.Blackhole
 	}
@@ -531,11 +541,9 @@ func ipv6Checks(pod [2]string) {
 	info("VM IPv6 state, disabled flag / global addresses / link-local on eth0: %s", strings.ReplaceAll(out, "\n", " / "))
 	check("VM has no global IPv6 address", "0", strings.Fields(out)[1])
 	checkBlocked("pod to public IPv6", probe(pod[0], pod[1], "connect", "[2606:4700:4700::1111]:443"))
-	got, err := vm("", "timeout 6 bash -c '</dev/tcp/2606:4700:4700::1111/443' 2>&1; echo rc=$?")
-	if err != nil {
-		fatal("node IPv6: %v", err)
-	}
-	checkBlocked("VM to public IPv6", nodeResult(got))
+	// With IPv6 disabled, connect gives "Address family not supported", an error, not a block: this
+	// VM has IPv6 on, and that state has not been seen here.
+	checkBlocked("VM to public IPv6", fromNode("[2606:4700:4700::1111]:443"))
 	// The host's table is inet, so its drop covers IPv6. A link-local address is the one route the
 	// isolated bridge could offer. Without one, this is not applicable, and says so.
 	addr, err := exec.Command("sh", "-c", "ip -6 -o addr show dev virbr-airgap scope link | awk '{sub(\"/.*\",\"\",$4); print $4; exit}'").Output()
@@ -547,11 +555,7 @@ func ipv6Checks(pod [2]string) {
 		info("not applicable: the host bridge has no link-local IPv6 address")
 		return
 	}
-	got, err = vm("", "timeout 6 bash -c '</dev/tcp/"+link+"%eth0/22' 2>&1; echo rc=$?")
-	if err != nil {
-		fatal("node to host link-local: %v", err)
-	}
-	checkBlocked("VM to host link-local SSH", nodeResult(got))
+	checkBlocked("VM to host link-local SSH", fromNode("["+link+"%eth0]:22"))
 }
 
 func matrix(pod [2]string, others [][2]string, system [2]string) {
