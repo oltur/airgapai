@@ -75,10 +75,23 @@ public IP and the closed canary gave `connect: Invalid argument`, which is how t
 ADR 0004 answers. They are now reported as `blackhole`. `timeout`, `refused`, "No route to host" and
 "Network is unreachable" keep their labels, and any other answer is shown as it came and counts as a
 failure, not a block. "Invalid argument" is not only the black-hole route's answer, but the test's
-addresses are fixed, and one that does not parse is now reported as such. The pod probe still calls
-"Invalid argument" `no-route`: `test/probe/main.go` has not been changed, and a change would be
-shown only by the next rebuild, which builds it into the signed probe image. The test passed after the change, on the same VM, with each of those four blocked by the
-black-hole route, and again in the `make rebuild` of `cc7de5f` on 2026-11-29, which passed.
+addresses are fixed, and one that does not parse is now reported as such. The test passed after the
+change, on the same VM, with each of those four blocked by the black-hole route, and again in the
+`make rebuild` of `cc7de5f` on 2026-11-29, which passed.
+
+The pod probe in `test/probe` made the same merge: it called "Invalid argument" `no-route` too, and
+reported any error it did not name as a bare `error`. A pod's packets are forwarded through the node,
+and a black-hole route drops those without an answer, so a pod should time out, not get "Invalid
+argument"; one that does has another cause, and should not count as a block. So the pod probe keeps
+`no-route` for "No route to host" and "Network is unreachable" only, and shows anything else,
+"Invalid argument" included, as `error(...)` with the error's first line, which no check counts as a
+block. A name lookup that fails without a DNS error is now classified the same way, not as
+`dns-failed`. Unit tests cover each result `classify` gives; the lookup and DNS query paths have none.
+In R5, three pod checks to public IPv6 gave `no-route`, and so did the gateway, in an `info` line the
+test does not check, but the probe did not say which error each got. In the `make rebuild` of
+`0b4cf7b` on 2026-11-29, with the change, which passed, all four were still `no-route`, so each was
+"No route to host" or "Network is unreachable", not "Invalid argument". No pod result was
+`error(...)`.
 
 What this does not prove:
 
