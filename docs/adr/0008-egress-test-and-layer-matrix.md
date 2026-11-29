@@ -93,6 +93,18 @@ test does not check, but the probe did not say which error each got. In the `mak
 "No route to host" or "Network is unreachable", not "Invalid argument". No pod result was
 `error(...)`.
 
+The labels were written out separately in the pod probe, in the egress test and in its rule for a
+block, which is how #38 fixed one probe and left the other. They now live in one Go package,
+`test/probe/result`, which both use, with one `Blocked` rule: `timeout`, `no-route`, `blackhole` and
+`dns-failed` are blocks, and `refused` and any `error(...)` are not. The VM's probe shows an unnamed
+answer as `error(...)` too, where it printed `other(...)`. Its two IPv6 checks, which counted
+anything but a connection as blocked and printed no label, now read the answer the same way: on the
+R6 VM on 2026-11-29, `make test-egress` passed with the change, the VM to public IPv6 giving
+`no-route`. The link-local check did not run, as the host bridge had no link-local address, so its
+new reading has not been exercised. The shell tests cannot import the package; a unit test checks
+that each result they expect from the probe is one of its names. The probe's `lookup` and DNS query
+paths still have no unit test.
+
 What this does not prove:
 
 - **The canary is on the host, not on a remote network.** The test shows the path to one address opens
