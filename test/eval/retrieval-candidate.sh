@@ -15,8 +15,8 @@
 # --index). The copies keep the deployed app labels, so the same network rules apply to them, and
 # Argo CD does not track them.
 #
-# Output, one record per line: "ingest IMAGE", "retrieval IMAGE", "service URL" and "rows LABEL=N..."
-# for what was set up. Anything else is progress, for a reader.
+# Output, one record per line: "ingest IMAGE", "retrieval IMAGE", "service URL", "cpu REQUEST" for
+# the retrieval copy, and "rows LABEL=N..." for what was set up. Anything else is progress, for a reader.
 set -uo pipefail
 
 export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH=/var/lib/rancher/rke2/bin:$PATH
@@ -88,7 +88,7 @@ else:
     # The node has 4 CPUs, nearly all requested: with the deployed 100m, a gateway copy beside this
     # one cannot be scheduled. A request only places the pod and shares CPU under contention, and
     # the deployed service it would contend with is idle while a candidate runs.
-    containers[0]["resources"].setdefault("requests", {})["cpu"] = "10m"
+    containers[0].setdefault("resources", {}).setdefault("requests", {})["cpu"] = "10m"
 if image:
     containers[0]["image"] = image
 found = [e for e in containers[0]["env"] if e["name"] == "PGDATABASE"]
@@ -128,4 +128,5 @@ port="$(kubectl -n retrieval get service retrieval-candidate -o jsonpath='{.spec
 echo "ingest $(kubectl -n retrieval get job ingest-candidate -o jsonpath='{.spec.template.spec.containers[0].image}')"
 echo "retrieval $(kubectl -n retrieval get deployment retrieval-candidate -o jsonpath='{.spec.template.spec.containers[0].image}')"
 echo "service http://retrieval-candidate.retrieval.svc:$port"
+echo "cpu $(kubectl -n retrieval get deployment retrieval-candidate -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}')"
 echo "rows $(psql_super rag_candidate "SELECT string_agg(classification || '=' || n, ' ' ORDER BY classification) FROM (SELECT classification, count(*) n FROM rag.chunks GROUP BY 1) c")"

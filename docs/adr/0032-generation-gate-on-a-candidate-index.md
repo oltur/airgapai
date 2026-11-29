@@ -24,10 +24,14 @@ retrieval service.
   match the `app` label, which the copy keeps, so the gateway copy reaches it by the rule it reaches
   the deployed service by. The Service is removed with the rest of the index, and a run refuses to
   start while one is there.
-- **The run checks what it asked.** The copy must report the candidate's Service as its
-  `RETRIEVAL_URL`; the index must be served by the deployed retrieval image, and filled by the
-  deployed ingest image for the control and by an `ingest-candidate` image for a chunking. Otherwise
-  it fails as another deployment, exit 2. The deployed stack is still compared with the baseline's,
+- **The run checks what it asked, before the questions where it can.** The index must report a
+  Service, be served by the deployed retrieval image with the copy's 10m CPU request, and be filled
+  by the deployed ingest image for the control and by an `ingest-candidate` image for a chunking,
+  before any question is asked. The copy's `RETRIEVAL_URL` must be that Service, checked in the VM
+  before the questions and again on the host. Otherwise the run fails as another deployment, exit 2.
+  A refusal, such as another candidate's copies or port already in use, also exits 2, in both gates:
+  it exited 1 before, the status of worse results. A failed teardown is reported, and does not hide
+  the run's result. The deployed stack is still compared with the baseline's,
   as for any candidate, and the gate then passes or fails the run by its answers.
 - **The candidate's retrieval copy requests 10m of CPU, not the deployed 100m.** The VM's 4 CPUs
   were requested to 3875m, so with 100m the gateway copy's 50m did not fit and its pod stayed

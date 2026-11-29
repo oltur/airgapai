@@ -24,6 +24,7 @@ from generation import (  # noqa: E402
     tolerance,
     wrong_candidate,
     wrong_index,
+    wrong_setup,
 )
 
 PREFIX = "content/en/docs/concepts/"
@@ -273,7 +274,7 @@ class Index(unittest.TestCase):
 
     def setup(self, ingest):
         return {"service": self.SERVICE, "retrieval": f"{self.REG}/airgapai/retrieval@sha256:r",
-                "ingest": ingest}
+                "ingest": ingest, "cpu": "10m"}
 
     def test_the_control_is_the_deployed_ingest_image(self):
         control = self.setup(f"{self.REG}/airgapai/ingest@sha256:i")
@@ -293,6 +294,14 @@ class Index(unittest.TestCase):
         self.assertIn("searched", wrong_index("worse-chunking", chunking,
                                               "http://retrieval.retrieval.svc:8080", self.DEPLOYED))
         self.assertIn("searched", wrong_index("worse-chunking", chunking, None, self.DEPLOYED))
+
+    def test_the_set_up_is_checked_before_a_run(self):
+        chunking = self.setup(f"{self.REG}/ingest-candidate@sha256:c")
+        self.assertIsNone(wrong_setup("worse-chunking", chunking, self.DEPLOYED))
+        self.assertIn("no service", wrong_setup("worse-chunking", chunking | {"service": None},
+                                                self.DEPLOYED))
+        self.assertIn("CPU", wrong_setup("worse-chunking", chunking | {"cpu": "100m"},
+                                         self.DEPLOYED))
 
     def test_the_index_is_served_by_the_deployed_retrieval_image(self):
         other = self.setup(f"{self.REG}/ingest-candidate@sha256:c") | {"retrieval": "other"}

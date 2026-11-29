@@ -66,7 +66,10 @@ if [[ -n ${CANDIDATE:-} ]]; then
   running="$(kubectl -n gateway get deployment gateway-candidate -o jsonpath='{.spec.template.spec.containers[0].image}')"
   [[ $running == "$want" ]] || { echo "FAIL the candidate runs $running, not $want"; exit 1; }
   echo "candidate $running"
-  echo "retrieval $(kubectl -n gateway get deployment gateway-candidate -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="RETRIEVAL_URL")].value}')"
+  searches="$(kubectl -n gateway get deployment gateway-candidate -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="RETRIEVAL_URL")].value}')"
+  [[ -z ${CANDIDATE_RETRIEVAL:-} || $searches == "$CANDIDATE_RETRIEVAL" ]] ||
+    { echo "FAIL the candidate searches $searches, not $CANDIDATE_RETRIEVAL"; exit 1; }
+  echo "retrieval $searches"
   forward_gateway_copy gateway-candidate 18093
   # shellcheck disable=SC2154 # copy_forward is set by test/lib/gateway-copy.sh, sent ahead
   forwards="$forwards $copy_forward" at=@candidate port=18093
