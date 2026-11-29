@@ -4,7 +4,7 @@
   them, and where each rule is enforced.
 - **[`threat-model.md`](threat-model.md)**: STRIDE and LLM-specific threats, each with its control,
   test and residual risk.
-- **[`evidence.md`](evidence.md)**: each claim, its test, its latest run and what it does not
+- **[`evidence.md`](evidence.md)**: each claim, its test, its runs and what it does not
   prove, and what none of it shows.
 - **[`demo.md`](demo.md)**: `make demo`, the claim end to end in five steps, and a recorded run.
 - **[`adr/`](adr/)**: architecture decision records. Copy
