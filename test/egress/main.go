@@ -62,7 +62,8 @@ func check(label, want, got string) {
 	failures++
 }
 
-// A blocked attempt must fail without any answer. "refused", "error(...)" and "other(...)" are not blocks.
+// A blocked attempt must fail without any answer. Only the results listed count as blocks; any
+// other, such as refused, error(...), other(...) or exec-failed, fails the check.
 func checkBlocked(label, got string) {
 	if slices.Contains([]string{"timeout", "no-route", "blackhole", "dns-failed"}, got) {
 		fmt.Printf("ok   %s: blocked (%s)\n", label, got)
@@ -119,7 +120,8 @@ func mustHost(args ...string) {
 	}
 }
 
-// probe runs the probe binary in a pod and returns its one-word result.
+// probe runs the probe binary in a pod and returns its result: one word, or error(...) with the
+// error's first line.
 func probe(ns, pod string, args ...string) string {
 	out, err := kube(fmt.Sprintf("-n %s exec %s -- /probe %s", ns, pod, strings.Join(args, " ")))
 	if err != nil {

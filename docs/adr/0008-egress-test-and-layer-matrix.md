@@ -80,12 +80,16 @@ change, on the same VM, with each of those four blocked by the black-hole route,
 `make rebuild` of `cc7de5f` on 2026-11-29, which passed.
 
 The pod probe in `test/probe` made the same merge: it called "Invalid argument" `no-route` too, and
-reported any error it did not name as a bare `error`. It now labels "Invalid argument" `blackhole`,
-keeps `no-route` for "No route to host" and "Network is unreachable", and shows anything else as
-`error(...)` with the error as it came, which no check counts as a block. Unit tests cover each
-label. In R5, four pod results were `no-route`: three checks to public IPv6, and the gateway's, shown
-with the policy off. The probe did not say which of the three errors each got; no `make rebuild` has
-run the change yet.
+reported any error it did not name as a bare `error`. A pod's packets are forwarded through the node,
+and a black-hole route drops those without an answer, so a pod should time out, not get "Invalid
+argument"; one that does has another cause, and should not count as a block. So the pod probe keeps
+`no-route` for "No route to host" and "Network is unreachable" only, and shows anything else,
+"Invalid argument" included, as `error(...)` with the error's first line, which no check counts as a
+block. A name lookup that fails without a DNS error is now classified the same way, not as
+`dns-failed`. Unit tests cover each result `classify` gives; the lookup and DNS query paths have none.
+In R5, three pod checks to public IPv6 gave `no-route`, and so did the gateway, in an `info` line the
+test does not check. The probe did not say which error each got; no `make rebuild` has run the change
+yet.
 
 What this does not prove:
 

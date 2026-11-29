@@ -29,10 +29,11 @@ func TestClassify(t *testing.T) {
 		{"refused", opErr(syscall.ECONNREFUSED), "refused"},
 		{"host unreachable", opErr(syscall.EHOSTUNREACH), "no-route"},
 		{"network unreachable", opErr(syscall.ENETUNREACH), "no-route"},
-		{"black-hole route", opErr(syscall.EINVAL), "blackhole"},
+		{"invalid argument is not a block", opErr(syscall.EINVAL), "error(dial tcp: connect: invalid argument)"},
 		{"timeout", &net.OpError{Op: "dial", Net: "tcp", Err: timeoutErr{}}, "timeout"},
 		{"other", opErr(syscall.EACCES), "error(dial tcp: connect: permission denied)"},
 		{"plain", errors.New("boom"), "error(boom)"},
+		{"first line only", errors.New("boom\nmore"), "error(boom)"},
 	} {
 		if got := classify(c.err); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)

@@ -27,14 +27,14 @@ func classify(err error) string {
 		return "refused"
 	case errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH):
 		return "no-route"
-	case errors.Is(err, syscall.EINVAL):
-		// What connect gives for a black-hole route (ADR 0004 and 0008).
-		return "blackhole"
 	case errors.As(err, &netErr) && netErr.Timeout():
 		return "timeout"
 	}
-	// Anything else is shown as it came, so it is never mistaken for a block.
-	return "error(" + err.Error() + ")"
+	// Anything else is shown as it came, so it is never mistaken for a block. That includes
+	// "Invalid argument", which the VM's black-hole route gives the node itself: a pod's packets are
+	// forwarded, and a black-hole route drops those without an answer, so a pod should time out.
+	msg, _, _ := strings.Cut(err.Error(), "\n")
+	return "error(" + msg + ")"
 }
 
 func connect(addr string) string {
@@ -49,7 +49,11 @@ func lookup(name string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	if _, err := net.DefaultResolver.LookupHost(ctx, name); err != nil {
-		return "dns-failed"
+		var dnsErr *net.DNSError
+		if errors.As(err, &dnsErr) {
+			return "dns-failed"
+		}
+		return classify(err)
 	}
 	return "resolved"
 }
