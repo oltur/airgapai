@@ -88,8 +88,10 @@ argument"; one that does has another cause, and should not count as a block. So 
 block. A name lookup that fails without a DNS error is now classified the same way, not as
 `dns-failed`. Unit tests cover each result `classify` gives; the lookup and DNS query paths have none.
 In R5, three pod checks to public IPv6 gave `no-route`, and so did the gateway, in an `info` line the
-test does not check. The probe did not say which error each got; no `make rebuild` has run the change
-yet.
+test does not check, but the probe did not say which error each got. In the `make rebuild` of
+`0b4cf7b` on 2026-11-29, with the change, which passed, all four were still `no-route`, so each was
+"No route to host" or "Network is unreachable", not "Invalid argument". No pod result was
+`error(...)`.
 
 What this does not prove:
 
