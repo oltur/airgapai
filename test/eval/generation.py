@@ -27,6 +27,12 @@ the control. A name in test/eval/candidates, such as "worse-prompt", is a gatewa
 change. The deployment is still compared with the baseline's, so the candidate's change is the only
 difference, and the gate then passes or fails it by its answers.
 
+With --index, the copy searches an index built beside the deployed one instead, as the retrieval
+gate's candidates are (test/eval/retrieval-candidate.sh): "deployed", the deployed chunking ingested
+afresh, is its control, and a name in test/eval/candidates with a .chunk-sizes file, such as
+"worse-chunking", is an index built with that chunking. The copy keeps the deployed gateway image
+unless --candidate names another. The index is removed when the run ends.
+
 Exit status: 0 if the run passed; 1 if it failed only because more stable questions failed than the
 tolerance, that is, by its answers; 2 for anything else, such as a hard failure, a run that did not
 finish, a changed deployment or the wrong candidate.
@@ -44,6 +50,7 @@ import traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import lab  # noqa: E402
+import retrieval  # noqa: E402
 
 GOLDEN = lab.ROOT / "test/eval/golden.json"
 BASELINE = lab.ROOT / "test/eval/baseline/generation.json"
@@ -89,6 +96,37 @@ def candidate_env(candidate):
         prompt = (CANDIDATES / f"{candidate}.prompt").read_bytes()
         env["PROMPT_SHA256"] = hashlib.sha256(prompt).hexdigest()
     return env
+
+
+INDEX_CPU = "10m"  # the candidate retrieval copy's CPU request, as retrieval-candidate.sh sets it
+
+
+def wrong_setup(index, setup, deployed):
+    """Why the index set up is not the one asked for, or None, checked before any question: a
+    service to search, served by the deployed retrieval image with the copy's CPU request, filled by
+    the deployed ingest image for the control and by an ingest-candidate image for a chunking."""
+    images = deployed["images"]
+    if not setup.get("service"):
+        return "the candidate index reported no service to search"
+    if setup.get("cpu") != INDEX_CPU:
+        return f"the candidate index's CPU request is {setup.get('cpu')}, not {INDEX_CPU}"
+    if setup.get("retrieval") != images["retrieval"][0]["image"]:
+        return f"the candidate index was served by {setup.get('retrieval')}, not the deployed image"
+    ingest = setup.get("ingest") or ""
+    if index == "deployed":
+        if ingest != images["ingest"][0]["image"]:
+            return f"the control index was filled by {ingest or 'nothing'}, not the deployed image"
+    elif not retrieval.candidate_ingest(ingest):
+        return f"the index {index} was filled by {ingest or 'nothing'}, not an ingest-candidate"
+    return None
+
+
+def wrong_index(index, setup, reported, deployed):
+    """Why the index the copy searched is not the one asked for, or None: the set-up must be right,
+    and the copy must have searched its service."""
+    if reported != setup.get("service"):
+        return f"the copy searched {reported}, not the candidate index at {setup.get('service')}"
+    return wrong_setup(index, setup, deployed)
 
 
 def wrong_candidate(candidate, reported, deployed):
@@ -164,8 +202,9 @@ def asked(golden):
     return {q["id"]: {k: q.get(k) for k in keys} for q in golden["questions"]}
 
 
-def evaluate(golden, ids=None, candidate=None):
-    """One run of the questions in the VM: each question's score, the counts and the audit chain."""
+def evaluate(golden, ids=None, candidate=None, service=None):
+    """One run of the questions in the VM: each question's score, the counts and the audit chain.
+    With service, the candidate copy searches that retrieval service."""
     questions = [q for q in golden["questions"] if ids is None or q["id"] in ids]
     by_id = {q["id"]: q for q in questions}
     payload = base64.b64encode(json.dumps(
@@ -173,6 +212,8 @@ def evaluate(golden, ids=None, candidate=None):
     prompt = prompt_sentences(candidate)
     run = {"results": {}}
     env = {"QUESTIONS": payload} | candidate_env(candidate)
+    if service:
+        env["CANDIDATE_RETRIEVAL"] = service
     for line in lab.in_vm(SCRIPTS, env):
         kind, _, rest = line.partition(" ")
         if kind == "page":
@@ -191,6 +232,8 @@ def evaluate(golden, ids=None, candidate=None):
             run["chain"] = rest
         elif kind == "candidate":
             run["candidate"] = rest
+        elif kind == "retrieval":
+            run["retrieval"] = rest
         else:
             print(f"  {line}", file=sys.stderr, flush=True)
     return run
@@ -289,6 +332,29 @@ def summarise(results, golden):
     return summary
 
 
+def report(args, run, golden, deployed, runs):
+    """Prints one run's summary and hard failures, keeps it, and says whether it failed."""
+    failed = False
+    if args.only:
+        run["partial"] = True
+    if args.candidate:
+        print(f"candidate: {args.candidate}, {run.get('candidate')}")
+        wrong = wrong_candidate(args.candidate, run.get("candidate"), deployed)
+        if wrong:
+            print(f"FAIL {wrong}")
+            failed = True
+    for name, value in summarise(run["results"], golden).items():
+        print(f"{name}: {value}")
+    for line in hard_failures(run, golden):
+        print(f"FAIL {line}")
+        failed = True
+    runs.append(run)
+    if args.out:  # After each run, so a later failure loses none of it.
+        args.out.write_text(json.dumps({"deployed": deployed, "runs": runs}, indent=2,
+                                       ensure_ascii=False) + "\n")
+    return failed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -306,7 +372,14 @@ def main():
     parser.add_argument("--candidate", choices=candidates(),
                         help="ask a copy of the gateway instead: the deployed image, as the "
                              "control, or one built with a change in test/eval/candidates")
+    parser.add_argument("--index", choices=retrieval.candidates(),
+                        help="have the copy search an index built beside the deployed one: "
+                             "deployed, the control, or a chunking in test/eval/candidates")
     args = parser.parse_args()
+    if args.index and not args.candidate:
+        args.candidate = "deployed"
+    if args.index and args.runs != 1:
+        parser.error("an index is built for one run")
     if args.candidate and args.save:
         parser.error("a baseline is of the deployed gateway, not a candidate")
     if args.save and args.baseline:
@@ -328,31 +401,40 @@ def main():
 
     deployed = lab.deployed(lab.GENERATION, args=True)
     runs, failed = [], False
-    for n in range(args.runs):
-        print(f"run {n + 1} of {args.runs}", file=sys.stderr, flush=True)
-        try:
-            run = evaluate(golden, ids, args.candidate)
-        except lab.VMError as error:  # The runs before this one are kept for --out.
-            print(f"FAIL run {n + 1}: {error}")
-            failed = True
-            break
-        if ids:
-            run["partial"] = True
-        if args.candidate:
-            print(f"candidate: {args.candidate}, {run.get('candidate')}")
-            wrong = wrong_candidate(args.candidate, run.get("candidate"), deployed)
-            if wrong:
+    setup = {}
+    if args.index:
+        retrieval.check_free()
+    try:
+        if args.index:
+            setup = retrieval.set_up(args.index)
+            wrong = wrong_setup(args.index, setup, deployed)
+            if wrong:  # Before a run of twenty minutes, not after it.
                 print(f"FAIL {wrong}")
+                sys.exit(2)
+        for n in range(args.runs):
+            print(f"run {n + 1} of {args.runs}", file=sys.stderr, flush=True)
+            try:
+                run = evaluate(golden, ids, args.candidate, setup.get("service"))
+            except lab.VMError as error:  # The runs before this one are kept for --out.
+                print(f"FAIL run {n + 1}: {error}")
                 failed = True
-        for name, value in summarise(run["results"], golden).items():
-            print(f"{name}: {value}")
-        for line in hard_failures(run, golden):
-            print(f"FAIL {line}")
-            failed = True
-        runs.append(run)
-        if args.out:  # After each run, so a later failure loses none of it.
-            args.out.write_text(json.dumps({"deployed": deployed, "runs": runs}, indent=2,
-                                           ensure_ascii=False) + "\n")
+                break
+            if args.index:
+                run["index"] = setup
+                print(f"index: {args.index}, ingest {setup.get('ingest')}, "
+                      f"rows {setup.get('rows')}")
+                wrong = wrong_index(args.index, setup, run.get("retrieval"), deployed)
+                if wrong:
+                    print(f"FAIL {wrong}")
+                    failed = True
+            failed = report(args, run, golden, deployed, runs) or failed
+    finally:
+        if args.index:
+            try:
+                retrieval.tear_down()
+            except lab.VMError as error:  # Reported, without hiding the run's own result.
+                print(f"FAIL the candidate index was not removed: {error}")
+                failed = True
     if lab.deployed(lab.GENERATION, args=True) != deployed:
         print("FAIL the deployment changed during the run")
         failed = True
@@ -388,6 +470,13 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except SystemExit as stop:
+        # A refusal, such as a port in use or a candidate's copies already there, says why as text.
+        # It exits 1, the status of worse results, unless it is turned into 2 here.
+        if isinstance(stop.code, str):
+            print(f"FAIL {stop.code}")
+            sys.exit(2)
+        raise
     except Exception:  # A crash is not a run that failed by its answers.
         traceback.print_exc()
         sys.exit(2)

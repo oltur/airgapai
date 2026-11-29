@@ -24,4 +24,5 @@ The candidates:
   after its title, against 1500 deployed, with minChars 50 against 400, in about the same ratio. A
   dry run over the corpus cut it into 3136 chunks, against 507. It was meant to show that the
   retrieval gate fails it. It passed: the gate scores pages, and smaller chunks keep their page. See
-  ADR 0031.
+  ADR 0031. `test/eval/generation.py --index worse-chunking` asks the golden set through a gateway
+  copy searching it, and that passed too, though some answers got worse; see ADR 0032.

@@ -28,7 +28,8 @@ the changed index until it is reverted.
   deployed ones by construction, and checks that security is forced and the table is empty. A copy of
   the deployed ingest Job fills it, and a copy of the deployed retrieval service reads it. Each copy
   differs only in its name, `PGDATABASE`, a `component: candidate` label the retrieval Service does
-  not select and, for the Job, the candidate's image. Both keep their `app` labels, so the same network
+  not select and, for the Job, the candidate's image; since ADR 0032, the retrieval copy also requests
+  10m of CPU, not 100m, so that a gateway copy fits beside it. Both keep their `app` labels, so the same network
   rules apply. Argo CD does not track them. Everything is removed, and the database dropped, when the
   run ends, passed or not. A run first refuses if another's copies are there, or its port is in use,
   so that it cannot remove the index of a run in progress, and it removes only what it set up. A Job
@@ -66,7 +67,8 @@ the changed index until it is reverted.
 - **The retrieval gate does not see chunk size.** It asks whether a chunk from an expected page is
   in the top 3. Chunks of 200 characters still come from the same pages, so the worse chunking kept
   every hit, though none of its top 5 matched the baseline's. What a smaller chunk loses, the text
-  around a fact, is what the model answers from, and only the generation gate would see that.
+  around a fact, is what the model answers from, and only the generation gate would see that. It did
+  not either: see [ADR 0032](0032-generation-gate-on-a-candidate-index.md).
 - **A chunking change can be gated without changing what the gateway answers from,** but it passes
   this gate unless it moves pages out of the top 3.
 - **The candidate is two settings.** Other chunking changes, such as dropping the title or ignoring
@@ -79,14 +81,14 @@ the changed index until it is reverted.
 ### What this does not prove
 
 - **That the worse chunking is harmless.** It passed a gate that cannot see what it changed.
-- **That the generation gate would fail it.** It runs only on the deployed index; asking it through a
-  copy of the gateway that searches the candidate's index has not been built.
+- **That the generation gate would fail it.** ADR 0032 asked it through a gateway copy searching the
+  candidate's index, and it passed there too.
 - **That the gate sees any change of chunk size** that leaves each expected page among the top 3.
   It passed 200 characters against 1500, so a smaller change would pass for the same reason.
 - **That no two runs overlap.** The check before a run and its set-up are seconds apart, and a run
   started in between is not refused.
 - **Anything about the model's answers with the candidate's chunks.** Only retrieval is gated here;
-  the generation gate runs on the deployed index.
+  ADR 0032 gates the answers.
 - **That the copied schema stays the deployed one** after a change to `postgres.yaml`, on a VM not
   rebuilt since: `pg_dump` copies what the database has, not what Git says.
 

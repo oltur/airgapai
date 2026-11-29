@@ -157,6 +157,11 @@ def candidate_deployed(deployed, setup):
             "rows": setup.get("rows", "").split()}
 
 
+def candidate_ingest(image):
+    """Whether an image is a chunking candidate's ingest image, from the test image's repository."""
+    return image.startswith(CANDIDATE_INGEST)
+
+
 def candidate_expected(baseline_deployed, candidate, measured):
     """The deployment a candidate's run must match: the baseline's, except that a chunking
     candidate brings its own ingest image and chunk counts. The control brings neither. Returns it,
@@ -165,7 +170,7 @@ def candidate_expected(baseline_deployed, candidate, measured):
     if candidate == "deployed":
         return expected, None
     ingest = measured["images"]["ingest"][0] or ""
-    if not ingest.startswith(CANDIDATE_INGEST):
+    if not candidate_ingest(ingest):
         return expected, (f"the candidate {candidate} ran {ingest or 'no ingest image'}, "
                           f"not an image from {CANDIDATE_INGEST}")
     expected["images"]["ingest"], expected["rows"] = [ingest], measured["rows"]
@@ -177,7 +182,7 @@ def set_up(candidate):
     setup = {}
     for line in lab.in_vm(CANDIDATE_SCRIPTS, candidate_env(candidate)):
         kind, _, rest = line.partition(" ")
-        if kind in ("ingest", "retrieval", "rows"):
+        if kind in ("ingest", "retrieval", "service", "cpu", "rows"):
             setup[kind] = rest
         print(f"  {line}", flush=True)
     return setup
@@ -263,6 +268,13 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except SystemExit as stop:
+        # A refusal, such as a port in use or a candidate's copies already there, says why as text.
+        # It exits 1, the status of worse results, unless it is turned into 2 here.
+        if isinstance(stop.code, str):
+            print(f"FAIL {stop.code}")
+            sys.exit(2)
+        raise
     except Exception:  # A crash is not a run whose results were worse.
         traceback.print_exc()
         sys.exit(2)

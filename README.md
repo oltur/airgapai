@@ -94,6 +94,7 @@ Each decision, with its results and limits, is in an architecture decision recor
 | [0029](docs/adr/0029-not-filed-or-unknown.md) | The executor says when nothing was filed |
 | [0030](docs/adr/0030-proposal-page-shows-its-outcome.md) | A confirmed proposal's page shows what became of it |
 | [0031](docs/adr/0031-candidate-chunking-gated.md) | Candidate chunkings, gated beside the deployed index |
+| [0032](docs/adr/0032-generation-gate-on-a-candidate-index.md) | The generation gate on a candidate index |
 
 ## Requirements
 
@@ -147,6 +148,8 @@ make measure-retrieval  # measure recall per role against an exact scan, in the 
 make eval-retrieval  # gate retrieval on the golden set against its saved baseline, in about 5 s
 make eval-retrieval-candidate CANDIDATE=worse-chunking # gate an index with changed chunk sizes, beside the deployed one
 make test-retrieval-gate  # show the retrieval gate passes a copy of the deployed index, and the worse chunking, which it cannot see
+make eval-index INDEX=worse-chunking   # gate the model's answers through a gateway copy searching a candidate index
+make test-generation-chunking  # show the generation gate passes a copy of the deployed index, and the worse chunking, about 35 min
 make eval-generation # gate the model's answers on the golden set through the gateway, against its baseline
 make eval-candidate CANDIDATE=worse-prompt # gate a copy of the gateway with a changed prompt; deployed is the control
 make test-eval-gate  # show the gate passes the control and fails the worse prompt by its answers

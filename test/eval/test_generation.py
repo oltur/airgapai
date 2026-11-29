@@ -23,6 +23,8 @@ from generation import (  # noqa: E402
     stable,
     tolerance,
     wrong_candidate,
+    wrong_index,
+    wrong_setup,
 )
 
 PREFIX = "content/en/docs/concepts/"
@@ -262,6 +264,48 @@ class Candidates(unittest.TestCase):
         self.assertIn("ran", wrong_candidate("deployed", other, deployed))
         self.assertIn("ran", wrong_candidate("worse-prompt", gateway, deployed))
         self.assertIn("not reported", wrong_candidate("deployed", None, deployed))
+
+
+class Index(unittest.TestCase):
+    REG = lab.REGISTRY
+    DEPLOYED = {"images": {"retrieval": [{"image": f"{REG}/airgapai/retrieval@sha256:r"}],
+                           "ingest": [{"image": f"{REG}/airgapai/ingest@sha256:i"}]}}
+    SERVICE = "http://retrieval-candidate.retrieval.svc:8080"
+
+    def setup(self, ingest):
+        return {"service": self.SERVICE, "retrieval": f"{self.REG}/airgapai/retrieval@sha256:r",
+                "ingest": ingest, "cpu": "10m"}
+
+    def test_the_control_is_the_deployed_ingest_image(self):
+        control = self.setup(f"{self.REG}/airgapai/ingest@sha256:i")
+        self.assertIsNone(wrong_index("deployed", control, self.SERVICE, self.DEPLOYED))
+        candidate = self.setup(f"{self.REG}/ingest-candidate@sha256:c")
+        self.assertIn("control", wrong_index("deployed", candidate, self.SERVICE, self.DEPLOYED))
+
+    def test_a_chunking_needs_an_ingest_candidate(self):
+        chunking = self.setup(f"{self.REG}/ingest-candidate@sha256:c")
+        self.assertIsNone(wrong_index("worse-chunking", chunking, self.SERVICE, self.DEPLOYED))
+        deployed_image = self.setup(f"{self.REG}/airgapai/ingest@sha256:i")
+        self.assertIn("ingest-candidate",
+                      wrong_index("worse-chunking", deployed_image, self.SERVICE, self.DEPLOYED))
+
+    def test_the_copy_must_search_the_candidate_service(self):
+        chunking = self.setup(f"{self.REG}/ingest-candidate@sha256:c")
+        self.assertIn("searched", wrong_index("worse-chunking", chunking,
+                                              "http://retrieval.retrieval.svc:8080", self.DEPLOYED))
+        self.assertIn("searched", wrong_index("worse-chunking", chunking, None, self.DEPLOYED))
+
+    def test_the_set_up_is_checked_before_a_run(self):
+        chunking = self.setup(f"{self.REG}/ingest-candidate@sha256:c")
+        self.assertIsNone(wrong_setup("worse-chunking", chunking, self.DEPLOYED))
+        self.assertIn("no service", wrong_setup("worse-chunking", chunking | {"service": None},
+                                                self.DEPLOYED))
+        self.assertIn("CPU", wrong_setup("worse-chunking", chunking | {"cpu": "100m"},
+                                         self.DEPLOYED))
+
+    def test_the_index_is_served_by_the_deployed_retrieval_image(self):
+        other = self.setup(f"{self.REG}/ingest-candidate@sha256:c") | {"retrieval": "other"}
+        self.assertIn("served", wrong_index("worse-chunking", other, self.SERVICE, self.DEPLOYED))
 
 
 class ExitStatus(unittest.TestCase):

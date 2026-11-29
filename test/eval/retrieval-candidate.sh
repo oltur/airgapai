@@ -9,11 +9,14 @@
 # Job fills it, with CANDIDATE's image: "deployed" for the deployed image, the control, or a tag of
 # the ingest-candidate test image, such as "worse-chunking", which must carry CHUNKING_SHA256, the
 # hash of the candidate's file on the host, as its label. A copy of the deployed retrieval service
-# then serves it, under a component label the retrieval Service does not select. Both copies keep the
-# deployed app labels, so the same network rules apply to them, and Argo CD does not track them.
+# then serves it, with a CPU request of 10m, not the deployed 100m, so that a gateway copy fits beside
+# it, under a component label the retrieval Service does not select, and a copy of that
+# Service, retrieval-candidate, selects only the copy, for a gateway copy to search (generation.py
+# --index). The copies keep the deployed app labels, so the same network rules apply to them, and
+# Argo CD does not track them.
 #
-# Output, one record per line: "ingest IMAGE", "retrieval IMAGE" and "rows LABEL=N..." for what was
-# set up. Anything else is progress, for a reader.
+# Output, one record per line: "ingest IMAGE", "retrieval IMAGE", "service URL", "cpu REQUEST" for
+# the retrieval copy, and "rows LABEL=N..." for what was set up. Anything else is progress, for a reader.
 set -uo pipefail
 
 export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH=/var/lib/rancher/rke2/bin:$PATH
@@ -22,6 +25,7 @@ psql_super() { # database sql: as the superuser, whose password is in the pod's 
     "PGPASSWORD=\"\$POSTGRES_PASSWORD\" PGOPTIONS=\"-c client_min_messages=warning\" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d $1 -Atc \"$2\""
 }
 down() {
+  kubectl -n retrieval delete service retrieval-candidate --ignore-not-found --timeout=120s >/dev/null 2>&1
   kubectl -n retrieval delete deployment retrieval-candidate --ignore-not-found --timeout=120s >/dev/null 2>&1
   kubectl -n retrieval delete job ingest-candidate --ignore-not-found --timeout=120s >/dev/null 2>&1
   kubectl -n retrieval wait --for=delete pod -l 'app in (ingest,retrieval),component=candidate' --timeout=120s >/dev/null 2>&1
@@ -31,7 +35,7 @@ down() {
 case ${ACTION:-} in
   down) down; exit ;;
   check)
-    left="$(kubectl -n retrieval get job,deployment -l component=candidate -o name 2>&1)"
+    left="$(kubectl -n retrieval get job,deployment -l component=candidate -o name 2>&1)$(kubectl -n retrieval get service retrieval-candidate -o name --ignore-not-found 2>&1)"
     [[ -z $left ]] || { echo "FAIL another candidate run is in progress, or left: $left"; exit 1; }
     exit ;;
   up) ;;
@@ -74,13 +78,17 @@ labels = {k: v for k, v in template["metadata"]["labels"].items()
           if k in ("app", "component")}  # not the labels the Job controller adds
 labels["component"] = "candidate"
 template["metadata"] = {"labels": labels}
+containers = template["spec"]["containers"]
+assert len(containers) == 1
 if kind == "job":
     spec.pop("selector", None)
     spec.pop("manualSelector", None)
 else:
     spec["selector"] = {"matchLabels": labels}
-containers = template["spec"]["containers"]
-assert len(containers) == 1
+    # The node has 4 CPUs, nearly all requested: with the deployed 100m, a gateway copy beside this
+    # one cannot be scheduled. A request only places the pod and shares CPU under contention, and
+    # the deployed service it would contend with is idle while a candidate runs.
+    containers[0].setdefault("resources", {}).setdefault("requests", {})["cpu"] = "10m"
 if image:
     containers[0]["image"] = image
 found = [e for e in containers[0]["env"] if e["name"] == "PGDATABASE"]
@@ -104,6 +112,21 @@ echo "ingestion took $((SECONDS - started)) s: $(kubectl -n retrieval logs job/i
 copy deployment retrieval "" || { echo "FAIL the retrieval service could not be copied"; exit 1; }
 kubectl -n retrieval rollout status deployment/retrieval-candidate --timeout=120s >/dev/null ||
   { echo "FAIL the candidate's retrieval service did not start"; exit 1; }
+# The deployed Service, selecting only the copy. It keeps no cluster IP of the deployed one.
+kubectl -n retrieval get service retrieval -o json | python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)
+d["metadata"] = {"name": "retrieval-candidate", "namespace": "retrieval"}
+d.pop("status", None)
+spec = d["spec"]
+for key in ("clusterIP", "clusterIPs"):
+    spec.pop(key, None)
+assert spec["selector"].get("app") == "retrieval", spec["selector"]
+spec["selector"]["component"] = "candidate"
+print(json.dumps(d))' | kubectl apply -f - >/dev/null || { echo "FAIL the retrieval Service could not be copied"; exit 1; }
+port="$(kubectl -n retrieval get service retrieval-candidate -o jsonpath='{.spec.ports[0].port}')"
 echo "ingest $(kubectl -n retrieval get job ingest-candidate -o jsonpath='{.spec.template.spec.containers[0].image}')"
 echo "retrieval $(kubectl -n retrieval get deployment retrieval-candidate -o jsonpath='{.spec.template.spec.containers[0].image}')"
+echo "service http://retrieval-candidate.retrieval.svc:$port"
+echo "cpu $(kubectl -n retrieval get deployment retrieval-candidate -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}')"
 echo "rows $(psql_super rag_candidate "SELECT string_agg(classification || '=' || n, ' ' ORDER BY classification) FROM (SELECT classification, count(*) n FROM rag.chunks GROUP BY 1) c")"
