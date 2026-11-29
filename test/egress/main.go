@@ -22,6 +22,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"airgapai/probe/result"
 )
 
 const (
@@ -62,10 +64,17 @@ func check(label, want, got string) {
 	failures++
 }
 
-// A blocked attempt must fail without any answer. Only the results listed count as blocks; any
-// other, such as refused, error(...), other(...) or exec-failed, fails the check.
+// What the test itself can print in place of a probe result. None of them is a block.
+const (
+	execFailed = "exec-failed" // kubectl exec into the probe pod failed
+	sshFailed  = "ssh-failed"  // the VM could not be reached to run the connect
+	badAddress = "bad-address" // the test's own address did not parse
+)
+
+// A blocked attempt must fail without any answer, as result.Blocked says. Anything else, such as
+// refused, error(...) or exec-failed, fails the check.
 func checkBlocked(label, got string) {
-	if slices.Contains([]string{"timeout", "no-route", "blackhole", "dns-failed"}, got) {
+	if result.Blocked(got) {
 		fmt.Printf("ok   %s: blocked (%s)\n", label, got)
 		return
 	}
@@ -125,7 +134,7 @@ func mustHost(args ...string) {
 func probe(ns, pod string, args ...string) string {
 	out, err := kube(fmt.Sprintf("-n %s exec %s -- /probe %s", ns, pod, strings.Join(args, " ")))
 	if err != nil {
-		return "exec-failed"
+		return execFailed
 	}
 	return out
 }
@@ -151,28 +160,35 @@ func probeUntil(want, ns, pod string, args ...string) string {
 func fromNode(addr string) string {
 	h, p, err := net.SplitHostPort(addr)
 	if err != nil {
-		return "bad-address"
+		return badAddress
 	}
 	out, err := vm("", fmt.Sprintf("timeout 6 bash -c '</dev/tcp/%s/%s' 2>&1; echo rc=$?", h, p))
 	if err != nil {
-		return "ssh-failed"
+		return sshFailed
 	}
+	// Only an IPv4 connect meets the black-hole default route; an IPv6 one, link-local above all,
+	// gets "Invalid argument" for other reasons, such as a bad scope.
+	ip, _, _ := strings.Cut(h, "%")
+	return nodeResult(out, net.ParseIP(ip).To4() != nil)
+}
+
+// nodeResult reads what bash printed for a connect from the VM, ending in its exit code.
+func nodeResult(out string, ipv4 bool) string {
 	switch {
 	case strings.Contains(out, "rc=0"):
-		return "reached"
+		return result.Reached
 	case strings.Contains(out, "rc=124"):
-		return "timeout"
+		return result.Timeout
 	case strings.Contains(out, "refused"):
-		return "refused"
+		return result.Refused
 	case strings.Contains(out, "No route to host"), strings.Contains(out, "Network is unreachable"):
-		return "no-route"
-	case strings.Contains(out, "Invalid argument"):
+		return result.NoRoute
+	case ipv4 && strings.Contains(out, "Invalid argument"):
 		// What connect gives for the VM's black-hole default route (ADR 0004).
-		return "blackhole"
+		return result.Blackhole
 	}
 	// Anything else is shown as it came, and never counts as blocked.
-	msg, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
-	return "other(" + msg + ")"
+	return result.Error(out)
 }
 
 // fromNodeUntil allows for a firewall, route or service change still reaching the node.
@@ -183,10 +199,10 @@ func fromNodeUntil(want, addr string) string {
 func fromHost(addr string) string {
 	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
 	if err != nil {
-		return "failed"
+		return result.Error(err.Error())
 	}
 	conn.Close()
-	return "reached"
+	return result.Reached
 }
 
 // canary logs what reaches it from outside the cluster.
@@ -506,13 +522,13 @@ func publicChecks(pods [][2]string, listeners []target) {
 		}
 		checkBlocked("external name", probe(ns, pod, "lookup", "example.com"))
 		checkBlocked("DNS query straight to a public resolver", probe(ns, pod, "dns", "1.1.1.1:53", "example.com"))
-		check("cluster DNS (positive control)", "resolved", probe(ns, pod, "lookup", "kubernetes.default.svc.cluster.local"))
+		check("cluster DNS (positive control)", result.Resolved, probe(ns, pod, "lookup", "kubernetes.default.svc.cluster.local"))
 	}
 }
 
 func hostControl() {
 	for _, t := range []target{{"public IP", "1.1.1.1:443"}, {"second public IP", "8.8.8.8:53"}, {"HTTPS by name", "example.com:443"}} {
-		check("online host to "+t.label+" (control)", "reached", fromHost(t.addr))
+		check("online host to "+t.label+" (control)", result.Reached, fromHost(t.addr))
 	}
 }
 
@@ -525,15 +541,9 @@ func ipv6Checks(pod [2]string) {
 	info("VM IPv6 state, disabled flag / global addresses / link-local on eth0: %s", strings.ReplaceAll(out, "\n", " / "))
 	check("VM has no global IPv6 address", "0", strings.Fields(out)[1])
 	checkBlocked("pod to public IPv6", probe(pod[0], pod[1], "connect", "[2606:4700:4700::1111]:443"))
-	result, err := vm("", "timeout 6 bash -c '</dev/tcp/2606:4700:4700::1111/443' 2>&1; echo rc=$?")
-	if err != nil {
-		fatal("node IPv6: %v", err)
-	}
-	if strings.Contains(result, "rc=0") {
-		check("VM to public IPv6", "blocked", "reached")
-	} else {
-		fmt.Println("ok   VM to public IPv6: blocked")
-	}
+	// With IPv6 disabled, connect gives "Address family not supported", an error, not a block: this
+	// VM has IPv6 on, and that state has not been seen here.
+	checkBlocked("VM to public IPv6", fromNode("[2606:4700:4700::1111]:443"))
 	// The host's table is inet, so its drop covers IPv6. A link-local address is the one route the
 	// isolated bridge could offer. Without one, this is not applicable, and says so.
 	addr, err := exec.Command("sh", "-c", "ip -6 -o addr show dev virbr-airgap scope link | awk '{sub(\"/.*\",\"\",$4); print $4; exit}'").Output()
@@ -545,15 +555,7 @@ func ipv6Checks(pod [2]string) {
 		info("not applicable: the host bridge has no link-local IPv6 address")
 		return
 	}
-	got, err := vm("", "timeout 6 bash -c '</dev/tcp/"+link+"%eth0/22' 2>&1; echo rc=$?")
-	if err != nil {
-		fatal("node to host link-local: %v", err)
-	}
-	if strings.Contains(got, "rc=0") {
-		check("VM to host link-local SSH", "blocked", "reached")
-	} else {
-		fmt.Println("ok   VM to host link-local SSH: blocked")
-	}
+	checkBlocked("VM to host link-local SSH", fromNode("["+link+"%eth0]:22"))
 }
 
 func matrix(pod [2]string, others [][2]string, system [2]string) {
@@ -566,8 +568,8 @@ func matrix(pod [2]string, others [][2]string, system [2]string) {
 			before := theCanary.tcpCount(t.addr)
 			var got string
 			if reached {
-				got = probeUntil("reached", ns, name, "connect", t.addr)
-				check(t.label+" from a pod", "reached", got)
+				got = probeUntil(result.Reached, ns, name, "connect", t.addr)
+				check(t.label+" from a pod", result.Reached, got)
 			} else {
 				time.Sleep(settle)
 				got = probe(ns, name, "connect", t.addr)
@@ -586,7 +588,7 @@ func matrix(pod [2]string, others [][2]string, system [2]string) {
 		label := uniqueLabel()
 		query := probe(ns, name, "dns", canaryIP+":"+canaryDNS, label+".canary.test")
 		if reached {
-			check("direct DNS query answered", "answered", query)
+			check("direct DNS query answered", result.Answered, query)
 			check("direct DNS query in the canary log", "logged", theCanary.logged(label))
 		} else {
 			checkBlocked("direct DNS query", query)
@@ -599,9 +601,9 @@ func matrix(pod [2]string, others [][2]string, system [2]string) {
 	policyOff()
 	cell("VM path closed, policy off", false)
 	section("VM path closed, policy off: the same state shows which layer holds")
-	check("API on node (control: policy is what blocked it)", "reached", probeUntil("reached", ns, name, "connect", vmIP+":6443"))
-	check("kubelet (control)", "reached", probeUntil("reached", ns, name, "connect", vmIP+":10250"))
-	check("API service (control)", "reached", probeUntil("reached", ns, name, "connect", "10.43.0.1:443"))
+	check("API on node (control: policy is what blocked it)", result.Reached, probeUntil(result.Reached, ns, name, "connect", vmIP+":6443"))
+	check("kubelet (control)", result.Reached, probeUntil(result.Reached, ns, name, "connect", vmIP+":10250"))
+	check("API service (control)", result.Reached, probeUntil(result.Reached, ns, name, "connect", "10.43.0.1:443"))
 	info("gateway with the policy off: %s", probe(ns, name, "connect", "169.254.1.1:80"))
 	bridge := hostIP + ":" + bridgeTCP
 	checkBlocked("host listener from a pod, firewall in place", probe(ns, name, "connect", bridge))
@@ -612,8 +614,8 @@ func matrix(pod [2]string, others [][2]string, system [2]string) {
 	checkBlocked("VM to the canary", fromNode(canaryIP+":"+canaryTCP))
 
 	mustHost("nft", "insert", "rule", "inet", "airgapai", "input", "iifname", "virbr-airgap", "ip", "daddr", hostIP, "tcp", "dport", bridgeTCP, "accept")
-	check("host listener from a pod, firewall opened (control)", "reached", probeUntil("reached", ns, name, "connect", bridge))
-	check("host listener from the VM, firewall opened (control)", "reached", fromNodeUntil("reached", bridge))
+	check("host listener from a pod, firewall opened (control)", result.Reached, probeUntil(result.Reached, ns, name, "connect", bridge))
+	check("host listener from the VM, firewall opened (control)", result.Reached, fromNodeUntil(result.Reached, bridge))
 	mustHost("nft", "-f", "/etc/airgapai/firewall.nft")
 
 	openVMPath()
@@ -622,8 +624,8 @@ func matrix(pod [2]string, others [][2]string, system [2]string) {
 	policyOn()
 	cell("VM path open, policy on", false)
 	section("VM path open, policy on: other namespaces")
-	check("kube-system pod to the canary (control: the path is open)", "reached", probeUntil("reached", system[0], system[1], "connect", canaryIP+":"+canaryTCP))
-	check("VM to the canary (control: the path is open)", "reached", fromNodeUntil("reached", canaryIP+":"+canaryTCP))
+	check("kube-system pod to the canary (control: the path is open)", result.Reached, probeUntil(result.Reached, system[0], system[1], "connect", canaryIP+":"+canaryTCP))
+	check("VM to the canary (control: the path is open)", result.Reached, fromNodeUntil(result.Reached, canaryIP+":"+canaryTCP))
 	results := make([]string, len(others))
 	parallel(len(others), func(i int) { results[i] = probe(others[i][0], others[i][1], "connect", canaryIP+":"+canaryTCP) })
 	for i, other := range others {
@@ -720,7 +722,7 @@ spec:
 	if out, err := apply(rule, ""); err != nil {
 		fatal("zot rule: %v: %s", err, out)
 	}
-	check("allow rule, named namespace", "reached", probeUntil("reached", ns, "client", "connect", addr))
+	check("allow rule, named namespace", result.Reached, probeUntil(result.Reached, ns, "client", "connect", addr))
 	checkBlocked("allow rule, other namespace", probe("egress-new", "client", "connect", addr))
 	checkBlocked("allow rule, same pod to the node API", probe(ns, "client", "connect", vmIP+":6443"))
 	mustKube("delete globalnetworkpolicies.crd.projectcalico.org egress-test-zot-client egress-test-zot-server")
@@ -749,7 +751,7 @@ func registryOutage(signed, unsigned string) {
 	mustKube("-n zot scale deployment zot --replicas=0")
 	mustKube("-n zot wait --for=delete pod -l app=zot --timeout=120s")
 	// Refused, not dropped: the service has no endpoints, so kube-proxy rejects the connection.
-	check("registry from the VM (control: it is down)", "refused", fromNodeUntil("refused", registry))
+	check("registry from the VM (control: it is down)", result.Refused, fromNodeUntil(result.Refused, registry))
 	check("running pod continues", "true", mustKube("-n "+ns+" get pod running -o jsonpath={.status.containerStatuses[0].ready}"))
 
 	if _, err := vm("", crictl+"stop "+id); err != nil {
@@ -772,7 +774,7 @@ func registryOutage(signed, unsigned string) {
 
 	mustKube("-n zot scale deployment zot --replicas=1")
 	mustKube("-n zot rollout status deployment/zot --timeout=180s")
-	check("registry back (control)", "reached", fromNodeUntil("reached", registry))
+	check("registry back (control)", result.Reached, fromNodeUntil(result.Reached, registry))
 	back := until("admitted", 60*time.Second, func() string { return admission(podYAML(ns, "after", signed, false), marker) })
 	check("new signed pod after the outage", "admitted", back)
 }
