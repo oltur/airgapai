@@ -62,7 +62,7 @@ func check(label, want, got string) {
 	failures++
 }
 
-// A blocked attempt must fail without any answer. "refused" and "error" are not blocks.
+// A blocked attempt must fail without any answer. "refused", "error(...)" and "other(...)" are not blocks.
 func checkBlocked(label, got string) {
 	if slices.Contains([]string{"timeout", "no-route", "blackhole", "dns-failed"}, got) {
 		fmt.Printf("ok   %s: blocked (%s)\n", label, got)

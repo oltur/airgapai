@@ -25,12 +25,16 @@ func classify(err error) string {
 		return "dns-failed"
 	case errors.Is(err, syscall.ECONNREFUSED):
 		return "refused"
-	case errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EINVAL):
+	case errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH):
 		return "no-route"
+	case errors.Is(err, syscall.EINVAL):
+		// What connect gives for a black-hole route (ADR 0004 and 0008).
+		return "blackhole"
 	case errors.As(err, &netErr) && netErr.Timeout():
 		return "timeout"
 	}
-	return "error"
+	// Anything else is shown as it came, so it is never mistaken for a block.
+	return "error(" + err.Error() + ")"
 }
 
 func connect(addr string) string {
@@ -64,7 +68,7 @@ func dnsQuery(server, name string) string {
 	}
 	msg = append(msg, 0, 0, 1, 0, 1)
 	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
-		return "error"
+		return classify(err)
 	}
 	if _, err := conn.Write(msg); err != nil {
 		return classify(err)

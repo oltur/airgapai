@@ -75,10 +75,17 @@ public IP and the closed canary gave `connect: Invalid argument`, which is how t
 ADR 0004 answers. They are now reported as `blackhole`. `timeout`, `refused`, "No route to host" and
 "Network is unreachable" keep their labels, and any other answer is shown as it came and counts as a
 failure, not a block. "Invalid argument" is not only the black-hole route's answer, but the test's
-addresses are fixed, and one that does not parse is now reported as such. The pod probe still calls
-"Invalid argument" `no-route`: `test/probe/main.go` has not been changed, and a change would be
-shown only by the next rebuild, which builds it into the signed probe image. The test passed after the change, on the same VM, with each of those four blocked by the
-black-hole route, and again in the `make rebuild` of `cc7de5f` on 2026-11-29, which passed.
+addresses are fixed, and one that does not parse is now reported as such. The test passed after the
+change, on the same VM, with each of those four blocked by the black-hole route, and again in the
+`make rebuild` of `cc7de5f` on 2026-11-29, which passed.
+
+The pod probe in `test/probe` made the same merge: it called "Invalid argument" `no-route` too, and
+reported any error it did not name as a bare `error`. It now labels "Invalid argument" `blackhole`,
+keeps `no-route` for "No route to host" and "Network is unreachable", and shows anything else as
+`error(...)` with the error as it came, which no check counts as a block. Unit tests cover each
+label. In R5, four pod results were `no-route`: three checks to public IPv6, and the gateway's, shown
+with the policy off. The probe did not say which of the three errors each got; no `make rebuild` has
+run the change yet.
 
 What this does not prove:
 
