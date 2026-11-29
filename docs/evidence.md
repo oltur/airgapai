@@ -1,7 +1,7 @@
 # Evidence index
 
-Each claim this repository makes, the test that shows it, the latest run of that test, and what the
-test does not prove. The ADR named in each row holds the measurements and the longer list of limits.
+Each claim this repository makes, the test that shows it, the runs of that test, latest last, and
+what the test does not prove. The ADR named in each row holds the measurements and the longer list of limits.
 The [threat model](threat-model.md) maps the same tests to threats, and the [demo](demo.md) shows
 the claim end to end in one command.
 
@@ -15,7 +15,7 @@ the claim end to end in one command.
 | **R4** | `make rebuild` of `8416b05` on 2026-11-27, then, on the same VM, `make test-egress`, the audit copy and the retrieval gate, and `make test-egress` twice more with ADR 0008's probe fix | The rebuild failed after 1234 s: every VM test before `make test-egress` passed, and in it only the registry-back control failed, connecting once right after Zot came back (ADR 0008). Run again on that VM, `make test-egress` passed, and so did the audit copy and the retrieval gate, with no question losing hit@3, nothing leaked, and the same top 5 as the baseline for 47 of 47. With the fix, it first failed the four VM checks blocked by the black-hole route, which the old code had labelled `no-route`; with that answer named, it passed |
 | **R5** | `make rebuild` of `cc7de5f` on 2026-11-29, with ADR 0008's fix to the VM's own probe: every VM test, the audit copy and the retrieval gate | Passed, built in 279 s, tested in 966 s. In `make test-egress`, the four VM checks the black-hole route blocks gave `blackhole`, and the registry down and back controls passed. The retrieval gate: 33 of 33 at hit@3, 20 of 20 for technicians and 13 of 13 for engineers, no leak, the same top 5 as the baseline for 47 of 47 |
 | **R6** | `make rebuild` of `0b4cf7b` on 2026-11-29, with ADR 0008's change to the pod probe: every VM test, the audit copy and the retrieval gate | Passed, built in 261 s, tested in 996 s. The three pod checks to public IPv6 gave `no-route`, now only for "No route to host" or "Network is unreachable", and no pod result was an unnamed error. The retrieval gate: 33 of 33 at hit@3, 20 of 20 for technicians and 13 of 13 for engineers, no leak, the same top 5 as the baseline for 47 of 47 |
-| **R7** | `make rebuild` of `167b2c3` on 2026-11-29, with ADR 0008's shared probe result names: every VM test, the audit copy and the retrieval gate | Passed, built in 264 s, tested in 971 s. The pod checks gave the labels they gave in R6; the VM's checks gave `blackhole` for IPv4 and `no-route` for public IPv6; the link-local check was not applicable. The retrieval gate: 33 of 33 at hit@3, 20 of 20 for technicians and 13 of 13 for engineers, no leak, the same top 5 as the baseline for 47 of 47 |
+| **R7** | `make rebuild` of `167b2c3` on 2026-11-29, with ADR 0008's shared probe result names: every VM test, the audit copy and the retrieval gate | Passed, built in 264 s, tested in 971 s. The pod checks gave the labels they gave in R6. The four VM checks the black-hole route blocks gave `blackhole`, and the VM to public IPv6 gave `no-route`, where R6 printed no label; the link-local check was not applicable, so it has still not run. The retrieval gate: 33 of 33 at hit@3, 20 of 20 for technicians and 13 of 13 for engineers, no leak, the same top 5 as the baseline for 47 of 47 |
 | **CI** | The `checks` job on GitHub for `889c131`, on 2026-11-23: the secret scan without the local denylist, the guard tests, `make lint` with the gates' unit tests, and `make test-db` in a PostgreSQL container | Passed |
 
 R ran on the lab machine, a single-node VM behind a simulated air gap, with the images pinned in
@@ -23,7 +23,7 @@ R ran on the lab machine, a single-node VM behind a simulated air gap, with the 
 
 ## Claims
 
-| Claim | Test | Latest run | What it does not prove |
+| Claim | Test | Runs | What it does not prove |
 |---|---|---|---|
 | No commit holds a detected secret or a denylisted term, and the commit guard blocks a planted one | `make check`, `make test-secrets` | CI, without the denylist. Locally, with it: the guard on the staged changes of each commit, and `make check`'s full history on each push | That every secret is caught: Gitleaks knows patterns, the denylist only terms listed in advance. CI runs without the denylist. [0002](adr/0002-secret-guard.md) |
 | The VM has SELinux enforcing, default deny from boot, CoreDNS with no forwarder, and restricted Pod Security outside the exempt namespaces | `make test-hardening` | R; R5; R6; R7 | That the exempt namespaces are safe: anyone who can create pods in `kube-system` bypasses all of it. RBAC was not tested. [0005](adr/0005-baseline-hardening.md) |

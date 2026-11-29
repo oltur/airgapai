@@ -107,8 +107,10 @@ disabled would get "Address family not supported", an error, which now fails the
 passed before. The shell tests cannot import the package; a unit test checks that each result they
 expect from the probe is one the pod probe prints, and that every probe call outside an info line
 is in the form it checks. The probe's `lookup` and DNS query paths still have no unit test. The
-`make rebuild` of `167b2c3` on 2026-11-29, which built the probe image with the shared names,
-passed, with each pod check giving the label it gave before.
+`make rebuild` of `167b2c3` on 2026-11-29 (R7), which built the probe image with the shared names,
+passed. Each pod check gave the label it gave in R6, the VM to public IPv6 gave `no-route` where R6
+printed no label, and the link-local check was again not applicable, so its stricter reading has
+still not run.
 
 What this does not prove:
 
