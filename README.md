@@ -40,9 +40,10 @@ nothing](https://turevskiy.com/blog/a-blocked-connection-proves-nothing/).
 
 The [evidence index](docs/evidence.md) lists each claim with its test, its latest run and what the
 test does not prove, and what none of it shows: one node, one low-consequence action, no real users,
-no GPU, no independent review and no day-2 evidence. The latest full run, `make rebuild
-EVALS=generation` on 2026-11-23, passed every VM test and the retrieval gate, and the generation
-gate passed an unchanged copy of the deployed gateway and failed the worse prompt, as it should.
+no GPU, no independent review and no day-2 evidence. The latest `make rebuild`, on 2026-11-29,
+passed every VM test and the retrieval gate. The latest with the generation gate, `make rebuild
+EVALS=generation` on 2026-11-23, also passed an unchanged copy of the deployed gateway and failed
+the worse prompt, as it should.
 The [demo](docs/demo.md) shows the claim end to end in about 3 minutes, with a recorded run.
 
 ## What Phase 1 contains
