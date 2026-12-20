@@ -51,4 +51,4 @@ Each figure is rounded on its own, so days may not add up to the phase total. Da
 | 2026-12-03 | 4 | 0.1 |
 | 2026-12-13 | 4 | 0.1 |
 | 2026-12-17 | 4 | 0.1 |
-| 2026-12-20 | 4 | 0.3 |
+| 2026-12-20 | 4 | 0.4 |

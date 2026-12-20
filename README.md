@@ -95,6 +95,7 @@ Each decision, with its results and limits, is in an architecture decision recor
 | [0030](docs/adr/0030-proposal-page-shows-its-outcome.md) | A confirmed proposal's page shows what became of it |
 | [0031](docs/adr/0031-candidate-chunking-gated.md) | Candidate chunkings, gated beside the deployed index |
 | [0032](docs/adr/0032-generation-gate-on-a-candidate-index.md) | The generation gate on a candidate index |
+| [0033](docs/adr/0033-go-1-27-5.md) | The Go programs move to Go 1.27.5 |
 
 ## Requirements
 
