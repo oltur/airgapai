@@ -1,12 +1,12 @@
 {
-  "when": "2026-11-17T20:37:13+00:00",
+  "when": "2026-12-20T17:16:02+00:00",
   "deployed": {
     "images": {
       "retrieval": [
-        "10.43.0.50:5000/airgapai/retrieval@sha256:0e2d748c014a19cd40636f9141bc0124e99ac33231330e37d37a3a184e641902"
+        "10.43.0.50:5000/airgapai/retrieval@sha256:4cf058a9dece1c4cf89286aa654e2909686c738ab8838be3147239c6272658ed"
       ],
       "ingest": [
-        "10.43.0.50:5000/airgapai/ingest@sha256:fb70d8a918f1176c6aa8fc2d65ef3dee79f617ca0b445967e321ebedb449ab92"
+        "10.43.0.50:5000/airgapai/ingest@sha256:05ea40d841b1bf5a05afabab96fa8801394b54f39c9312b574885d83db48da31"
       ],
       "embed": [
         "10.43.0.50:5000/models/nomic@sha256:4dbbc4d28f1291a9c477118a1ca38ca269b524e33536350392f34cd7aa611c94",
