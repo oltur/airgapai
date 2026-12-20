@@ -297,7 +297,7 @@ func (h *harness) chatFree() { <-h.server.chat.busy }
 type browser struct {
 	h      *harness
 	client *http.Client
-	policy string // the Referrer-Policy of the gateway's last answer, which sets the Origin a form sends
+	policy string // the Referrer-Policy of the gateway's last page, which sets the Origin a form sends
 }
 
 func (h *harness) browser() *browser {
@@ -319,7 +319,9 @@ func (b *browser) do(req *http.Request) answer {
 		b.h.t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	b.policy = resp.Header.Get("Referrer-Policy")
+	if resp.StatusCode == http.StatusOK { // a page, which may hold a form; not a redirect
+		b.policy = resp.Header.Get("Referrer-Policy")
+	}
 	raw, _ := io.ReadAll(resp.Body)
 	return answer{resp.StatusCode, resp.Header.Get("Location"), string(raw)}
 }

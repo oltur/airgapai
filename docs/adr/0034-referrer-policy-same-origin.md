@@ -23,8 +23,11 @@ page's policy, which no browser does. It was found by signing in with Chrome and
 - **`Origin: null` is still refused.** Accepting it would accept a form from any opaque origin, such as
   a sandboxed frame or a `data:` page. The session's CSRF token is still required as well.
 - **Both scripted browsers send the `Origin` a browser would,** from the `Referrer-Policy` of the
-  gateway's last answer: `null` under `no-referrer`, the gateway's origin otherwise. The Go tests also
-  check that a form with `Origin: null` is refused.
+  gateway's last page, a 200 answer, not a redirect: `null` under `no-referrer`, the gateway's origin
+  otherwise. Both send `Sec-Fetch-Site: same-origin` with a form to the gateway, as Chrome does, and
+  `cross-site` with one from another origin.
+- **A form with `Origin: null` is checked refused,** by the Go tests and, against the deployed
+  gateway, by `make test-gateway`.
 
 ## Alternatives
 
@@ -42,14 +45,16 @@ page's policy, which no browser does. It was found by signing in with Chrome and
 - The VM runs the old gateway until the next `make rebuild`, and the eval baselines need saving again
   afterwards, as ADR 0033 says.
 - Under the old header, `make test-db` now fails as Chrome did: the chat turn and the confirmation get
-  403.
+  403. So do `make test-gateway`, `make test-adversarial`, `make test-poisoned`, `make demo` and the
+  generation gate, on a VM still running the old gateway: their genuine forms now get 403 until a
+  `make rebuild` deploys this one.
 
 ### What this does not prove
 
 - **That every browser behaves this way.** Headless Chrome was checked, below. Firefox and Safari were
   not, though the Fetch standard they follow says the same.
 - **That the scripted browsers match a browser in every other header.** Only `Origin` is modelled from
-  the policy. `Sec-Fetch-Site` is still set by hand.
+  the policy, and `Sec-Fetch-Site` from where the form comes from. Neither is a browser.
 
 ## Measurements
 
@@ -58,5 +63,6 @@ local test server. Under `Referrer-Policy: no-referrer` it sent `Origin: null` a
 `Sec-Fetch-Site: same-origin`. Under `same-origin` it sent `Origin: http://127.0.0.1:18777`, the page's
 origin. With the old header, `make test-db` failed `TestChatTurn`, `TestConfirmationPage` and
 `TestSourceTextFollowsTheViewersRole` with 403, and `TestPageHeaders`. With the new one, all passed.
-With Go 1.27.5 (ADR 0033), the gateway image builds to
-`sha256:16b1def4c68a427cc9b8e11cf46751b9d27d232d471099b14afb6a1dd83444d7`, twice to the same digest.
+With Go 1.27.5, the gateway image with this change builds to
+`sha256:16b1def4c68a427cc9b8e11cf46751b9d27d232d471099b14afb6a1dd83444d7`, twice to the same digest,
+which the pins name in place of ADR 0033's gateway digest.

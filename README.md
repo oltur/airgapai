@@ -96,6 +96,7 @@ Each decision, with its results and limits, is in an architecture decision recor
 | [0031](docs/adr/0031-candidate-chunking-gated.md) | Candidate chunkings, gated beside the deployed index |
 | [0032](docs/adr/0032-generation-gate-on-a-candidate-index.md) | The generation gate on a candidate index |
 | [0033](docs/adr/0033-go-1-27-5.md) | The Go programs move to Go 1.27.5 |
+| [0034](docs/adr/0034-referrer-policy-same-origin.md) | The gateway's referrer policy is same-origin, so a browser's forms pass the origin check |
 
 ## Requirements
 

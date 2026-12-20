@@ -24,8 +24,9 @@ class Stay(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a):
         return None
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), Stay)
-# The Referrer-Policy of the gateway's last answer, kept between commands: it sets the Origin a browser
-# sends with that page's forms, "null" under no-referrer by the Fetch standard.
+# The Referrer-Policy of the gateway's last page, kept between commands: it sets the Origin a browser
+# sends with that page's forms, "null" under no-referrer by the Fetch standard. A form posted to its
+# own page's origin also carries Sec-Fetch-Site: same-origin, as Chrome sends.
 POLICY = f"/tmp/gateway-test-{token}.policy"
 def go(url, form=None, headers=None, timeout=60):
     req = urllib.request.Request(url, data=urllib.parse.urlencode(form).encode() if form is not None else None,
@@ -34,7 +35,7 @@ def go(url, form=None, headers=None, timeout=60):
         r = opener.open(req, timeout=timeout)
     except urllib.error.HTTPError as e:
         r = e
-    if url.startswith(GW):
+    if url.startswith(GW) and r.getcode() == 200:  # a page, which may hold a form; not a redirect
         open(POLICY, "w").write(r.headers.get("Referrer-Policy") or "")
     return r.getcode(), r.headers.get("Location") or "", r.read().decode()
 def form_origin():
@@ -65,12 +66,17 @@ if cmd == "signin":  # NEXT PASSWORD
     done(*go(location))
 if cmd == "get":  # PATH
     done(*go(GW + args[0]))
-if cmd == "post":  # PATH MODE: genuine, no-csrf or other-origin
+if cmd == "post":  # PATH MODE: genuine, no-csrf, other-origin or null-origin
     form = {} if args[1] == "no-csrf" else {"csrf": page_csrf()}
-    origin = "http://evil.example" if args[1] == "other-origin" else form_origin()
-    done(*go(GW + args[0], form, {"Origin": origin}))
+    headers = {"Origin": form_origin(), "Sec-Fetch-Site": "same-origin"}
+    if args[1] == "other-origin":
+        headers = {"Origin": "http://evil.example", "Sec-Fetch-Site": "cross-site"}
+    elif args[1] == "null-origin":  # what a form from a sandboxed frame or a data: page sends
+        headers["Origin"] = "null"
+    done(*go(GW + args[0], form, headers))
 if cmd == "chat":  # QUESTION: a turn with the model, which can take minutes on CPU
-    done(*go(GW + "/chat", {"csrf": page_csrf(), "question": args[0]}, {"Origin": form_origin()}, timeout=420))
+    done(*go(GW + "/chat", {"csrf": page_csrf(), "question": args[0]},
+             {"Origin": form_origin(), "Sec-Fetch-Site": "same-origin"}, timeout=420))
 sys.exit(f"unknown command {cmd}")
 PY
 browse() { python3 -I /tmp/gateway-browser.py "$@"; }
