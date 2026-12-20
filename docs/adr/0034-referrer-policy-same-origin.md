@@ -66,3 +66,10 @@ origin. With the old header, `make test-db` failed `TestChatTurn`, `TestConfirma
 With Go 1.27.5, the gateway image with this change builds to
 `sha256:16b1def4c68a427cc9b8e11cf46751b9d27d232d471099b14afb6a1dd83444d7`, twice to the same digest,
 which the pins name in place of ADR 0033's gateway digest.
+
+On the same day, `make rebuild` of `0e18ec4` deployed this gateway (R8 in the evidence index). Its
+`make test-gateway` passed, with the new check that the deployed gateway refuses a form with
+`Origin: null`, 403, and with every genuine form, now sent with the page's origin, accepted. Then, in
+Chrome, through the tunnel, a technician, an engineer and a user in no team signed in and asked
+questions, and the technician proposed and confirmed a ticket, which was filed; before this change,
+the first question was refused. The audit chain was unbroken afterwards, 51 rows.
