@@ -61,14 +61,16 @@ var ticketRepo = regexp.MustCompile(`^[a-z0-9-]+/[a-z0-9-]+$`)
 // nextPath is where a sign-in may return to: the start page or a proposal, never another site.
 var nextPath = regexp.MustCompile(`^/(chat|proposals/[0-9a-f-]{36})?$`)
 
-// headers apply to every answer: no scripts, no framing, forms only to this origin, no referrer,
-// which would carry proposal IDs and sign-in codes to Forgejo, and no caching.
+// headers apply to every answer: no scripts, no framing, forms only to this origin, no referrer to
+// another site, which would carry proposal IDs and sign-in codes to Forgejo, and no caching. The
+// referrer policy is same-origin, not no-referrer: under no-referrer a browser sends "Origin: null"
+// with every form, and sameOrigin refuses it.
 func headers(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r)
 	})

@@ -65,7 +65,8 @@ Forgejo already holds the users and their teams, and it is an OpenID Connect pro
   confirmed, the work runs to its end even if the browser goes away, so the token is not lost unused.
 - **Headers:** a Content Security Policy with no scripts, forms only to the gateway, no framing,
   `Referrer-Policy: no-referrer`, so proposal addresses and sign-in codes do not reach Forgejo, and
-  `Cache-Control: no-store`.
+  `Cache-Control: no-store`. Since ADR 0034 the referrer policy is `same-origin`: under `no-referrer` a
+  browser sends `Origin: null` with every form, and the origin check refused them all.
 - **The executor's `confirm` command is removed.** `propose` stays, standing in for the model's tool
   call until the chat loop exists.
 - **Bootstrap registers the OAuth client** as the Forgejo administrator, with the one redirect address

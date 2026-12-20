@@ -33,7 +33,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: gateway
-          image: 10.43.0.50:5000/airgapai/gateway@sha256:65db1565790f528d0cafac1ce0842c2b953e7e5930240fad0b7f4cc14e2cf81f
+          image: 10.43.0.50:5000/airgapai/gateway@sha256:16b1def4c68a427cc9b8e11cf46751b9d27d232d471099b14afb6a1dd83444d7
           args: [-listen=:8080]
           env:
             - name: PGHOST

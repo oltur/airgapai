@@ -24,6 +24,9 @@ class Stay(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a):
         return None
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), Stay)
+# The Referrer-Policy of the gateway's last answer, kept between commands: it sets the Origin a browser
+# sends with that page's forms, "null" under no-referrer by the Fetch standard.
+POLICY = f"/tmp/gateway-test-{token}.policy"
 def go(url, form=None, headers=None, timeout=60):
     req = urllib.request.Request(url, data=urllib.parse.urlencode(form).encode() if form is not None else None,
                                  headers=headers or {})
@@ -31,7 +34,15 @@ def go(url, form=None, headers=None, timeout=60):
         r = opener.open(req, timeout=timeout)
     except urllib.error.HTTPError as e:
         r = e
+    if url.startswith(GW):
+        open(POLICY, "w").write(r.headers.get("Referrer-Policy") or "")
     return r.getcode(), r.headers.get("Location") or "", r.read().decode()
+def form_origin():
+    try:
+        policy = open(POLICY).read()
+    except FileNotFoundError:
+        policy = ""
+    return "null" if policy == "no-referrer" else GW
 def done(status, location="", page=""):
     open(f"/tmp/gateway-test-{token}.html", "w").write(page)
     jar.save(ignore_discard=True, ignore_expires=True)
@@ -56,10 +67,10 @@ if cmd == "get":  # PATH
     done(*go(GW + args[0]))
 if cmd == "post":  # PATH MODE: genuine, no-csrf or other-origin
     form = {} if args[1] == "no-csrf" else {"csrf": page_csrf()}
-    origin = "http://evil.example" if args[1] == "other-origin" else GW
+    origin = "http://evil.example" if args[1] == "other-origin" else form_origin()
     done(*go(GW + args[0], form, {"Origin": origin}))
 if cmd == "chat":  # QUESTION: a turn with the model, which can take minutes on CPU
-    done(*go(GW + "/chat", {"csrf": page_csrf(), "question": args[0]}, {"Origin": GW}, timeout=420))
+    done(*go(GW + "/chat", {"csrf": page_csrf(), "question": args[0]}, {"Origin": form_origin()}, timeout=420))
 sys.exit(f"unknown command {cmd}")
 PY
 browse() { python3 -I /tmp/gateway-browser.py "$@"; }

@@ -83,7 +83,9 @@ The boundaries that matter:
 
 - **The model's output and the gateway.** The gateway parses it into tool calls and an answer, and
   trusts neither.
-- **The browser and the gateway.** A session, its CSRF token and the origin check guard every form.
+- **The browser and the gateway.** A session, its CSRF token and the origin check guard every form. The
+  referrer policy is `same-origin`, so a browser sends the gateway's origin with its forms and no
+  referrer to another site (ADR 0034).
 - **The gateway and the executor.** The executor files only against a confirmation it checks itself, in
   the database, with a fresh role lookup in Forgejo.
 - **The VM and the world.** There is no route out.

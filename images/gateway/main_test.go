@@ -297,6 +297,7 @@ func (h *harness) chatFree() { <-h.server.chat.busy }
 type browser struct {
 	h      *harness
 	client *http.Client
+	policy string // the Referrer-Policy of the gateway's last answer, which sets the Origin a form sends
 }
 
 func (h *harness) browser() *browser {
@@ -318,6 +319,7 @@ func (b *browser) do(req *http.Request) answer {
 		b.h.t.Fatal(err)
 	}
 	defer resp.Body.Close()
+	b.policy = resp.Header.Get("Referrer-Policy")
 	raw, _ := io.ReadAll(resp.Body)
 	return answer{resp.StatusCode, resp.Header.Get("Location"), string(raw)}
 }
@@ -331,12 +333,21 @@ func (b *browser) get(path string) answer {
 func (b *browser) post(path string, form url.Values, headers map[string]string) answer {
 	req, _ := http.NewRequest(http.MethodPost, b.h.gateway.URL+path, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Origin", b.h.gateway.URL)
+	req.Header.Set("Origin", formOrigin(b.policy, b.h.gateway.URL))
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
 	return b.do(req)
+}
+
+// formOrigin is the Origin a browser sends with a form posted to its own page's origin, by the
+// Fetch standard: "null" under no-referrer, the origin under the other policies.
+func formOrigin(policy, origin string) string {
+	if policy == "no-referrer" {
+		return "null"
+	}
+	return origin
 }
 
 // signIn runs the whole sign-in and returns where the gateway sent the browser afterwards.
@@ -456,7 +467,7 @@ func TestPageHeaders(t *testing.T) {
 	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") || !strings.Contains(csp, "form-action 'self'") {
 		t.Errorf("Content-Security-Policy: %q", csp)
 	}
-	if resp.Header.Get("Referrer-Policy") != "no-referrer" || resp.Header.Get("Cache-Control") != "no-store" {
+	if resp.Header.Get("Referrer-Policy") != "same-origin" || resp.Header.Get("Cache-Control") != "no-store" {
 		t.Error("missing Referrer-Policy or Cache-Control")
 	}
 }
@@ -614,6 +625,7 @@ func TestConfirmationPage(t *testing.T) {
 		"no CSRF token":      {url.Values{}, nil},
 		"bob's CSRF token":   {url.Values{"csrf": {csrf(t, bob.get("/").body)}}, nil},
 		"another origin":     {url.Values{"csrf": {token}}, map[string]string{"Origin": "http://evil.example"}},
+		"an opaque origin":   {url.Values{"csrf": {token}}, map[string]string{"Origin": "null"}},
 		"a cross-site fetch": {url.Values{"csrf": {token}}, map[string]string{"Sec-Fetch-Site": "cross-site"}},
 	} {
 		if got := alice.post(path+"/confirm", c.form, c.headers); got.status != http.StatusForbidden {
