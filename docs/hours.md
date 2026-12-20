@@ -11,7 +11,7 @@ those tools, and it counts time when Claude was working unattended.
 | 1: the air gap | 60 | 7.4 |
 | 2: light retrieval | 30 | 7.5 |
 | 3: agent gateway | 55 | 7.0 |
-| 4: evals and write-up | 30 | 15.8 |
+| 4: evals and write-up | 30 | 16.8 |
 
 ## By day
 
@@ -51,4 +51,4 @@ Each figure is rounded on its own, so days may not add up to the phase total. Da
 | 2026-12-03 | 4 | 0.1 |
 | 2026-12-13 | 4 | 0.1 |
 | 2026-12-17 | 4 | 0.1 |
-| 2026-12-20 | 4 | 0.4 |
+| 2026-12-20 | 4 | 1.4 |
