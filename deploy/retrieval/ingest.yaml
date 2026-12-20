@@ -28,7 +28,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ingest
-          image: 10.43.0.50:5000/airgapai/ingest@sha256:fb70d8a918f1176c6aa8fc2d65ef3dee79f617ca0b445967e321ebedb449ab92
+          image: 10.43.0.50:5000/airgapai/ingest@sha256:05ea40d841b1bf5a05afabab96fa8801394b54f39c9312b574885d83db48da31
           args:
             - -corpus=/corpus
             - -source=kubernetes-docs

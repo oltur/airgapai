@@ -36,7 +36,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: executor
-          image: 10.43.0.50:5000/airgapai/executor@sha256:bf5de200dbdf7cb53e39af9118ca3cae1031ce14477273ba2ace3d84e418fef5
+          image: 10.43.0.50:5000/airgapai/executor@sha256:b6de611efa47c9e73f27dd4eb612584ccb978a9171218a1b72dc2a23b40e3b1d
           args: [serve, -listen=:8080]
           env:
             - name: PGHOST
